@@ -1,4 +1,4 @@
-import {
+﻿import {
   Injectable,
   NotFoundException,
   BadRequestException,
@@ -68,6 +68,7 @@ export class ContractsService {
     presentationId: string,
     contractDate: Date,
     signedById: string,
+    excludeId?: string,
   ): Promise<string> {
     // Загружаем презентацию вместе с типом (для буквы)
     const pres = await this.prisma.presentation.findUnique({
@@ -107,6 +108,7 @@ export class ContractsService {
       where: {
         signedById,
         contractDate: { gte: dayStart, lt: dayEnd },
+        ...(excludeId ? { id: { not: excludeId } } : {}),
       },
     });
 
@@ -307,6 +309,24 @@ export class ContractsService {
       ...rest
     } = dto;
 
+    // Перегенерируем номер если изменился оформляющий, презентация или дата
+    const newSignedById = (rest as any).signedById ?? existing.signedById;
+    const newPresentationId = (rest as any).presentationId ?? existing.presentationId;
+    const newContractDate = contractDate ? new Date(contractDate) : existing.contractDate;
+    let newContractNumber: string | undefined;
+    if (
+      newSignedById !== existing.signedById ||
+      newPresentationId !== existing.presentationId ||
+      newContractDate.getTime() !== existing.contractDate.getTime()
+    ) {
+      newContractNumber = await this.generateContractNumber(
+        newPresentationId,
+        newContractDate,
+        newSignedById,
+        id,
+      );
+    }
+
     // Атомарное обновление
     await this.prisma.$transaction(async (tx) => {
       // Обновляем банки если переданы
@@ -373,6 +393,7 @@ export class ContractsService {
           ...(firstPaymentDate !== undefined
             ? { firstPaymentDate: firstPaymentDate ? new Date(firstPaymentDate) : null }
             : {}),
+          ...(newContractNumber ? { contractNumber: newContractNumber } : {}),
         },
       });
     });
