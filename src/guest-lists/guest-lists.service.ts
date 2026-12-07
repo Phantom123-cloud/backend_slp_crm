@@ -879,65 +879,39 @@ export class GuestListsService {
     const gl = await this.prisma.guestList.findUnique({ where: { id: guestListId } });
     if (!gl) throw new NotFoundException('Список гостей не найден');
 
-    // Определяем формат файла по расширению
-    const isExcel = /\.(xlsx|xls)$/i.test(fileName);
-    let rows: CsvRow[];
-
-    if (isExcel) {
-      // Excel: используем xlsx
-      const XLSX = await import('xlsx');
-      const wb = XLSX.read(buffer, { type: 'buffer' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const raw: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      // Пропускаем заголовок если первая ячейка нечисловая
-      const firstCell = String(raw[0]?.[0] ?? '').trim().toLowerCase();
-      const dataRows = (isNaN(Number(firstCell)) && !firstCell.match(/^\d{6,}/))
-        ? raw.slice(1) : raw;
-      rows = dataRows
-        .map((c) => ({
-          fullName: String(c[0] ?? ''),
-          couponNumber: String(c[1] ?? ''),
-          phone: String(c[2] ?? ''),
-          phone2: String(c[3] ?? ''),
-          phone3: String(c[4] ?? ''),
-          guestsCount: String(c[5] ?? ''),
-          pairsCount: String(c[6] ?? ''),
-          passportCount: String(c[7] ?? ''),
-          age: String(c[8] ?? ''),
-          insteadOf: String(c[9] ?? ''),
-          guestFullName: String(c[10] ?? ''),
-          guestPhone: String(c[11] ?? ''),
-          leftStatus: String(c[12] ?? ''),
-          leftReason: String(c[13] ?? ''),
-          notes: String(c[15] ?? ''),
-          presentationNumber: String(c[16] ?? ''),
-          time: String(c[17] ?? ''),
-          date: '',
-        } as CsvRow))
-        .filter((r) => r.phone.replace(/\D/g, '').length >= 7);
-    } else {
-      rows = this.parseCsv(buffer);
+    // Парсим CSV (Excel пока не поддерживается — используйте .csv)
+    if (/\.(xlsx|xls)$/i.test(fileName)) {
+      throw new BadRequestException('Excel-файлы не поддерживаются. Загрузите файл в формате CSV (.csv)');
     }
+    const rows = this.parseCsv(buffer);
 
     if (rows.length === 0) throw new BadRequestException('Файл не содержит данных');
 
     // Загружаем все записи этого списка
     const records = await this.prisma.guestRecord.findMany({ where: { guestListId } });
 
-    // Строим индекс по нормализованному телефону
+    // Строим индекс по нормализованному телефону (полный и суффикс 9 цифр)
     const byPhone = new Map<string, typeof records[0]>();
     for (const r of records) {
       const norm = r.phone.replace(/\D/g, '');
-      if (norm.length >= 7) byPhone.set(norm, r);
+      if (norm.length >= 7) {
+        byPhone.set(norm, r);
+        // Суффикс: последние 9 цифр (узбекский/российский номер без кода страны)
+        if (norm.length > 9) byPhone.set(norm.slice(-9), r);
+      }
     }
+
+    const findByPhone = (raw: string): typeof records[0] | undefined => {
+      const norm = raw.replace(/\D/g, '');
+      return byPhone.get(norm) ?? byPhone.get(norm.slice(-9));
+    };
 
     let updated = 0;
     const notFound: { phone: string; fullName: string }[] = [];
     const noChanges: number[] = [];
 
     for (const row of rows) {
-      const normPhone = row.phone.replace(/\D/g, '');
-      const record = byPhone.get(normPhone);
+      const record = findByPhone(row.phone);
       if (!record) {
         notFound.push({ phone: row.phone, fullName: row.fullName });
         continue;
