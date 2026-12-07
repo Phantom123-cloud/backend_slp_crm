@@ -5,6 +5,7 @@ import {
   Patch,
   Delete,
   Param,
+  Query,
   UploadedFile,
   UseInterceptors,
   Body,
@@ -93,8 +94,9 @@ export class GuestListsController {
   getGuestListById(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
+    @Query('sortBy') sortBy?: string,
   ) {
-    return this.service.getGuestListById(id, userId);
+    return this.service.getGuestListById(id, userId, sortBy);
   }
 
   // ── Ручное создание записи гостя ─────────────────────────────────────────

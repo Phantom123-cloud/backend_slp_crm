@@ -557,8 +557,12 @@ export class GuestListsService {
   // Детали списка
   // ──────────────────────────────────────────────────────────────────────────
 
-  async getGuestListById(id: string, userId: string) {
+  async getGuestListById(id: string, userId: string, sortBy?: string) {
     await this.checkListAccess(id, userId);
+
+    const orderBy: any[] = sortBy === 'presNumber'
+      ? [{ presentationNumber: 'asc' }, { createdAt: 'asc' }]
+      : [{ createdAt: 'asc' }];
 
     const gl = await this.prisma.guestList.findUnique({
       where: { id },
@@ -573,7 +577,7 @@ export class GuestListsService {
               },
             },
           },
-          orderBy: [{ presentationNumber: 'asc' }, { createdAt: 'asc' }],
+          orderBy,
         },
       },
     });
