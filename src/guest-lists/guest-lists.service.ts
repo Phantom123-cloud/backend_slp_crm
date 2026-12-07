@@ -865,6 +865,130 @@ export class GuestListsService {
   }
 
   // ──────────────────────────────────────────────────────────────────────────
+  // Обновление данных гостей из файла (кто пришёл)
+  // ──────────────────────────────────────────────────────────────────────────
+
+  async updateFromFile(
+    guestListId: string,
+    fileName: string,
+    buffer: Buffer,
+    userId: string,
+  ) {
+    await this.checkListAccess(guestListId, userId);
+
+    const gl = await this.prisma.guestList.findUnique({ where: { id: guestListId } });
+    if (!gl) throw new NotFoundException('Список гостей не найден');
+
+    // Определяем формат файла по расширению
+    const isExcel = /\.(xlsx|xls)$/i.test(fileName);
+    let rows: CsvRow[];
+
+    if (isExcel) {
+      // Excel: используем xlsx
+      const XLSX = await import('xlsx');
+      const wb = XLSX.read(buffer, { type: 'buffer' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const raw: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      // Пропускаем заголовок если первая ячейка нечисловая
+      const firstCell = String(raw[0]?.[0] ?? '').trim().toLowerCase();
+      const dataRows = (isNaN(Number(firstCell)) && !firstCell.match(/^\d{6,}/))
+        ? raw.slice(1) : raw;
+      rows = dataRows
+        .map((c) => ({
+          fullName: String(c[0] ?? ''),
+          couponNumber: String(c[1] ?? ''),
+          phone: String(c[2] ?? ''),
+          phone2: String(c[3] ?? ''),
+          phone3: String(c[4] ?? ''),
+          guestsCount: String(c[5] ?? ''),
+          pairsCount: String(c[6] ?? ''),
+          passportCount: String(c[7] ?? ''),
+          age: String(c[8] ?? ''),
+          insteadOf: String(c[9] ?? ''),
+          guestFullName: String(c[10] ?? ''),
+          guestPhone: String(c[11] ?? ''),
+          leftStatus: String(c[12] ?? ''),
+          leftReason: String(c[13] ?? ''),
+          notes: String(c[15] ?? ''),
+          presentationNumber: String(c[16] ?? ''),
+          time: String(c[17] ?? ''),
+          date: '',
+        } as CsvRow))
+        .filter((r) => r.phone.replace(/\D/g, '').length >= 7);
+    } else {
+      rows = this.parseCsv(buffer);
+    }
+
+    if (rows.length === 0) throw new BadRequestException('Файл не содержит данных');
+
+    // Загружаем все записи этого списка
+    const records = await this.prisma.guestRecord.findMany({ where: { guestListId } });
+
+    // Строим индекс по нормализованному телефону
+    const byPhone = new Map<string, typeof records[0]>();
+    for (const r of records) {
+      const norm = r.phone.replace(/\D/g, '');
+      if (norm.length >= 7) byPhone.set(norm, r);
+    }
+
+    let updated = 0;
+    let skipped = 0;
+
+    for (const row of rows) {
+      const normPhone = row.phone.replace(/\D/g, '');
+      const record = byPhone.get(normPhone);
+      if (!record) { skipped++; continue; }
+
+      const patch: Record<string, any> = {};
+
+      const gc = this.toIntOrNull(row.guestsCount);
+      const pc = this.toIntOrNull(row.pairsCount);
+      const pasc = this.toIntOrNull(row.passportCount);
+      const age = this.toIntOrNull(row.age);
+
+      if (gc !== null) patch.guestsCount = gc;
+      if (pc !== null) patch.pairsCount = pc;
+      if (pasc !== null) patch.passportCount = pasc;
+      if (age !== null) patch.age = age;
+      if (row.leftStatus) patch.leftStatus = row.leftStatus;
+      if (row.leftReason) patch.leftReason = row.leftReason;
+      if (row.notes) patch.notes = row.notes.substring(0, 150);
+      if (row.insteadOf) patch.insteadOf = row.insteadOf;
+      if (row.guestFullName) patch.guestFullName = row.guestFullName;
+      if (row.guestPhone) patch.guestPhone = row.guestPhone;
+
+      // Авто-присвоение presentationNumber при первом заполнении guestsCount
+      if (patch.guestsCount !== undefined && record.presentationNumber === null) {
+        const pres = await this.prisma.presentation.findFirst({
+          where: { id: record.presentationId },
+        });
+        if (pres?.number) patch.presentationNumber = pres.number;
+      }
+
+      if (Object.keys(patch).length === 0) { skipped++; continue; }
+
+      await this.prisma.guestRecord.update({ where: { id: record.id }, data: patch });
+      updated++;
+    }
+
+    await this.prisma.guestImportLog.create({
+      data: {
+        tripId: gl.tripId,
+        guestListId,
+        action: 'UPDATE_FROM_FILE',
+        fileName,
+        totalCount: rows.length,
+        importedCount: updated,
+        failedCount: skipped,
+        duplicatesCount: 0,
+        createdById: userId,
+      },
+    });
+
+    return { updated, skipped, totalInFile: rows.length };
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
   // История импортов
   // ──────────────────────────────────────────────────────────────────────────
 

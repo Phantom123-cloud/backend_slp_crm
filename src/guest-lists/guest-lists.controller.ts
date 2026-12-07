@@ -147,4 +147,21 @@ export class GuestListsController {
       userId,
     );
   }
+
+  // ── Обновление данных гостей из файла (явка) ──────────────────────────────
+  @Post('guest-lists/:id/update-from-file')
+  @RequireAnyPermission('guest_lists.fill')
+  @UseInterceptors(FileInterceptor('file'))
+  updateFromFile(
+    @Param('id') guestListId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.service.updateFromFile(
+      guestListId,
+      file.originalname,
+      file.buffer,
+      userId,
+    );
+  }
 }
