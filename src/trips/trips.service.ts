@@ -622,15 +622,16 @@ export class TripsService {
 
   // ==================== Users for crew selection ====================
 
-  async getAvailableUsers(includeBlocked = false) {
+  async getAvailableUsers() {
     return this.prisma.user.findMany({
-      where: includeBlocked ? {} : { isActive: true },
+      where: {},
       select: {
         id: true,
         firstName: true,
         lastName: true,
         middleName: true,
         tradeCode: true,
+        isActive: true,
         isCoordinator: true,
         coordinatorId: true,
         coordinator: {

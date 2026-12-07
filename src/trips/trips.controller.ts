@@ -57,8 +57,8 @@ export class TripsController {
 
   @Get('available-users')
   @ApiOperation({ summary: 'Список пользователей для выбора в состав' })
-  getAvailableUsers(@Query('includeBlocked') includeBlocked?: string) {
-    return this.tripsService.getAvailableUsers(includeBlocked === 'true');
+  getAvailableUsers() {
+    return this.tripsService.getAvailableUsers();
   }
 
   @Get()
