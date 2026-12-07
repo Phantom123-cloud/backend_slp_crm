@@ -623,6 +623,11 @@ export class GuestListsService {
 
     const updateData: any = { ...dto };
 
+    // Если презентация явно сброшена — обнуляем presentationId
+    if (dto.presentationNumber === null && record.presentationNumber !== null) {
+      updateData.presentationId = null;
+    }
+
     // Если явно изменился номер презентации — обновляем время и presentationId
     if (
       dto.presentationNumber !== undefined &&
