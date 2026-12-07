@@ -1,4 +1,4 @@
-import {
+﻿import {
   Controller,
   Get,
   Post,
@@ -62,7 +62,7 @@ export class GuestListsController {
     return this.service.importGuestList(
       tripId,
       date,
-      file.originalname,
+      Buffer.from(file.originalname, 'latin1').toString('utf8'),
       file.buffer,
       userId,
     );
@@ -144,7 +144,7 @@ export class GuestListsController {
   ) {
     return this.service.deleteByFile(
       guestListId,
-      file.originalname,
+      Buffer.from(file.originalname, 'latin1').toString('utf8'),
       file.buffer,
       userId,
     );
@@ -161,7 +161,7 @@ export class GuestListsController {
   ) {
     return this.service.updateFromFile(
       guestListId,
-      file.originalname,
+      Buffer.from(file.originalname, 'latin1').toString('utf8'),
       file.buffer,
       userId,
     );
