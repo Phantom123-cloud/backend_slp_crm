@@ -770,8 +770,8 @@ model GuestRecord {
   id                 String       @id @default(uuid())
   guestListId        String
   guestList          GuestList    @relation(fields: [guestListId], references: [id], onDelete: Cascade)
-  presentationId     String
-  presentation       Presentation @relation(fields: [presentationId], references: [id])
+  presentationId     String?
+  presentation       Presentation? @relation(fields: [presentationId], references: [id])
 
   // ── Основные поля из CSV ───────────────────────────────────────────────────
   fullName           String?      // ФИО

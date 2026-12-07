@@ -945,7 +945,7 @@ export class GuestListsService {
       if (row.guestPhone) patch.guestPhone = row.guestPhone;
 
       // Авто-присвоение presentationNumber при первом заполнении guestsCount
-      if (patch.guestsCount !== undefined && record.presentationNumber === null) {
+      if (patch.guestsCount !== undefined && record.presentationNumber === null && record.presentationId) {
         const pres = await this.prisma.presentation.findFirst({
           where: { id: record.presentationId },
         });
