@@ -932,12 +932,16 @@ export class GuestListsService {
     }
 
     let updated = 0;
-    let skipped = 0;
+    const notFound: { phone: string; fullName: string }[] = [];
+    const noChanges: number[] = [];
 
     for (const row of rows) {
       const normPhone = row.phone.replace(/\D/g, '');
       const record = byPhone.get(normPhone);
-      if (!record) { skipped++; continue; }
+      if (!record) {
+        notFound.push({ phone: row.phone, fullName: row.fullName });
+        continue;
+      }
 
       const patch: Record<string, any> = {};
 
@@ -965,11 +969,13 @@ export class GuestListsService {
         if (pres?.number) patch.presentationNumber = pres.number;
       }
 
-      if (Object.keys(patch).length === 0) { skipped++; continue; }
+      if (Object.keys(patch).length === 0) { noChanges.push(1); continue; }
 
       await this.prisma.guestRecord.update({ where: { id: record.id }, data: patch });
       updated++;
     }
+
+    const skipped = notFound.length + noChanges.length;
 
     await this.prisma.guestImportLog.create({
       data: {
@@ -985,7 +991,7 @@ export class GuestListsService {
       },
     });
 
-    return { updated, skipped, totalInFile: rows.length };
+    return { updated, skipped, totalInFile: rows.length, notFound };
   }
 
   // ──────────────────────────────────────────────────────────────────────────
