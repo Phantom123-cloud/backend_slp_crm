@@ -919,14 +919,52 @@ export class GuestListsService {
       return byPhone.get(norm) ?? byPhone.get(norm.slice(-9));
     };
 
+    // Строим Map время → презентация (для новых гостей)
+    const presentations = await this.prisma.presentation.findMany({
+      where: { tripId: gl.tripId, date: gl.date },
+      select: { id: true, number: true, time: true },
+    });
+    const timeMap = new Map<string, { presId: string; number: number }>();
+    for (const p of presentations) {
+      const norm = this.normalizeTime(p.time);
+      if (norm) timeMap.set(norm, { presId: p.id, number: p.number });
+    }
+
     let updated = 0;
-    const notFound: { phone: string; fullName: string }[] = [];
+    let created = 0;
     const noChanges: number[] = [];
 
     for (const row of rows) {
       const record = findByPhone(row.phone);
+
       if (!record) {
-        notFound.push({ phone: row.phone, fullName: row.fullName });
+        // Гость не найден — создаём новую запись
+        const normTime = this.normalizeTime(row.time);
+        const matched = normTime ? timeMap.get(normTime) : undefined;
+        await this.prisma.guestRecord.create({
+          data: {
+            guestListId,
+            fullName: row.fullName || '',
+            couponNumber: row.couponNumber || '',
+            phone: row.phone,
+            phone2: row.phone2 || '',
+            phone3: row.phone3 || '',
+            guestsCount: this.toIntOrNull(row.guestsCount),
+            pairsCount: this.toIntOrNull(row.pairsCount),
+            passportCount: this.toIntOrNull(row.passportCount),
+            age: this.toIntOrNull(row.age),
+            insteadOf: row.insteadOf || '',
+            guestFullName: row.guestFullName || '',
+            guestPhone: row.guestPhone || '',
+            leftStatus: row.leftStatus || '',
+            leftReason: row.leftReason || '',
+            notes: (row.notes || '').substring(0, 150),
+            presentationId: matched?.presId ?? null,
+            presentationNumber: null,
+            time: normTime ?? '',
+          },
+        });
+        created++;
         continue;
       }
 
@@ -962,7 +1000,7 @@ export class GuestListsService {
       updated++;
     }
 
-    const skipped = notFound.length + noChanges.length;
+    const skipped = noChanges.length;
 
     await this.prisma.guestImportLog.create({
       data: {
@@ -971,14 +1009,14 @@ export class GuestListsService {
         action: 'UPDATE_FROM_FILE',
         fileName,
         totalCount: rows.length,
-        importedCount: updated,
+        importedCount: updated + created,
         failedCount: skipped,
         duplicatesCount: 0,
         createdById: userId,
       },
     });
 
-    return { updated, skipped, totalInFile: rows.length, notFound };
+    return { updated, created, skipped, totalInFile: rows.length };
   }
 
   // ──────────────────────────────────────────────────────────────────────────
