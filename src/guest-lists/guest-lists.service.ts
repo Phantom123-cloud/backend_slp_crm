@@ -1,4 +1,4 @@
-import {
+﻿import {
   Injectable,
   NotFoundException,
   BadRequestException,
@@ -217,7 +217,7 @@ export class GuestListsService {
             leftStatus: c[12] ?? '',
             leftReason: c[13] ?? '',
             notes: timeAt16 ? (c[14] ?? '') : (c[15] ?? ''),  // c[14]=Смс (skip), c[15]=Заметки
-            presentationNumber: timeAt16 ? '' : (c[16] ?? ''),
+            presentationNumber: timeAt16 ? (c[15] ?? '') : (c[16] ?? ''),
             time: timeAt16 ? (c[16] ?? '') : (c[17] ?? ''),
             date: '',
           } as CsvRow;
@@ -419,9 +419,8 @@ export class GuestListsService {
         leftReason: row.leftReason || '',
         notes: (row.notes || '').substring(0, 150),
         presentationId: matched.presId,
-        // presentationNumber проставляется только когда гостя «заполнят» (внесут guestsCount)
-        // до этого null → при сортировке такие строки уходят вниз
-        presentationNumber: null,
+        // Номер презентации — только из CSV; пусто в файле → null
+        presentationNumber: this.toIntOrNull(row.presentationNumber),
         time: normTime,
       });
     }
@@ -655,6 +654,22 @@ export class GuestListsService {
       }
     }
 
+    // Изменили только время — перепривязываем к презентации с таким временем
+    if (
+      dto.time &&
+      updateData.presentationId === undefined &&
+      this.normalizeTime(dto.time) !== this.normalizeTime(record.time ?? '')
+    ) {
+      const gl = await this.prisma.guestList.findUnique({ where: { id: guestListId } });
+      const pres = gl ? await this.findPresentationByTime(gl.tripId, gl.date, dto.time) : null;
+      if (pres) {
+        updateData.presentationId = pres.id;
+        if (record.presentationNumber !== null && dto.presentationNumber === undefined) {
+          updateData.presentationNumber = pres.number;
+        }
+      }
+    }
+
     // Авто-присвоение presentationNumber: когда впервые заполняется guestsCount
     // (гость «пришёл») — достаём номер из связанной презентации.
     // Это позволяет таблице автоматически сортировать пришедших вверх.
@@ -689,22 +704,18 @@ export class GuestListsService {
   // Ручное создание записи гостя
   // ──────────────────────────────────────────────────────────────────────────
 
-  // Проверяем, есть ли вручную заполненные данные (запрет удаления)
+  // Запрет удаления, если заполнены «Гости» или «Пары»
   private hasFilledData(record: any): boolean {
-    return !!(
-      record.leftStatus ||
-      record.leftReason ||
-      record.guestsCount !== null ||
-      record.pairsCount !== null ||
-      record.passportCount !== null ||
-      record.age !== null ||
-      record.insteadOf ||
-      record.guestFullName ||
-      record.guestPhone ||
-      record.notes ||
-      record.phone2 ||
-      record.phone3
-    );
+    return record.guestsCount !== null || record.pairsCount !== null;
+  }
+
+  private async findPresentationByTime(tripId: string, date: string, time: string) {
+    const target = this.normalizeTime(time);
+    if (!target) return null;
+    const list = await this.prisma.presentation.findMany({
+      where: { tripId, date: new Date(date + 'T00:00:00.000Z') },
+    });
+    return list.find((p) => this.normalizeTime(p.time) === target) ?? null;
   }
 
   async createGuestRecord(guestListId: string, dto: CreateGuestRecordDto, userId: string) {
@@ -744,6 +755,12 @@ export class GuestListsService {
         presentationId = pres.id;
         if (!resolvedTime) resolvedTime = pres.time;
       }
+    }
+
+    // Номер не передан — ищем презентацию по времени
+    if (!presentationId && resolvedTime) {
+      const pres = await this.findPresentationByTime(gl.tripId, gl.date, resolvedTime);
+      if (pres) presentationId = pres.id;
     }
 
     // Если presentationId не определён — берём первую презентацию на дату
@@ -921,7 +938,7 @@ export class GuestListsService {
 
     // Строим Map время → презентация (для новых гостей)
     const presentations = await this.prisma.presentation.findMany({
-      where: { tripId: gl.tripId, date: gl.date },
+      where: { tripId: gl.tripId, date: new Date(gl.date + 'T00:00:00.000Z') },
       select: { id: true, number: true, time: true },
     });
     const timeMap = new Map<string, { presId: string; number: number }>();
@@ -960,7 +977,7 @@ export class GuestListsService {
             leftReason: row.leftReason || '',
             notes: (row.notes || '').substring(0, 150),
             presentationId: matched?.presId ?? null,
-            presentationNumber: null,
+            presentationNumber: row.presentationNumber ? this.toIntOrNull(row.presentationNumber) : null,
             time: normTime ?? '',
           },
         });
@@ -986,13 +1003,8 @@ export class GuestListsService {
       if (row.guestFullName) patch.guestFullName = row.guestFullName;
       if (row.guestPhone) patch.guestPhone = row.guestPhone;
 
-      // Авто-присвоение presentationNumber при первом заполнении guestsCount
-      if (patch.guestsCount !== undefined && record.presentationNumber === null && record.presentationId) {
-        const pres = await this.prisma.presentation.findFirst({
-          where: { id: record.presentationId },
-        });
-        if (pres?.number) patch.presentationNumber = pres.number;
-      }
+      // Номер презентации — только из CSV
+      if (row.presentationNumber) patch.presentationNumber = this.toIntOrNull(row.presentationNumber);
 
       if (Object.keys(patch).length === 0) { noChanges.push(1); continue; }
 
@@ -1077,3 +1089,8 @@ export class GuestListsService {
     return Array.from(map.values());
   }
 }
+
+
+
+
+
