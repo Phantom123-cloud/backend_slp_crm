@@ -327,6 +327,7 @@ export class PresentationsService {
     if (dto.venueId !== undefined) updateData.venueId = dto.venueId || null;
     if (dto.coordinatorId !== undefined)
       updateData.coordinatorId = dto.coordinatorId || null;
+    if (dto.notCounted !== undefined) updateData.notCounted = dto.notCounted;
 
     const updated = await this.prisma.presentation.update({
       where: { id },

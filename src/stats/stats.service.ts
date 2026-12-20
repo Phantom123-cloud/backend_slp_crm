@@ -249,7 +249,13 @@ export class StatsService {
 
     const total = contracts.length;
     // Уникальные презентации, по которым есть договора
-    const uniquePresentationIds = new Set(contracts.map(c => c.presentationId).filter(Boolean));
+    const notCountedRows = await this.prisma.presentation.findMany({
+      where: { id: { in: contracts.map((c) => c.presentationId).filter((x): x is string => !!x) }, notCounted: true },
+      select: { id: true },
+    });
+    const notCountedIds = new Set(notCountedRows.map((x) => x.id));
+    // Презентации с отметкой «Не засчитана» не входят в кво презентаций (оборот/презы)
+    const uniquePresentationIds = new Set(contracts.map(c => c.presentationId).filter((x): x is string => !!x && !notCountedIds.has(x)));
     const presentationsCount = uniquePresentationIds.size;
     let turnoverBefore = 0;
     let turnoverAfter = 0;
@@ -684,7 +690,7 @@ export class StatsService {
         formatRow(guestStats, summaryStats, {
           key,
           label,
-          presentationsCount: pres.length,
+          presentationsCount: pres.filter((p) => !p.notCounted).length, // «Не засчитана» не входит в кво презентаций
           ...turnover,
         }),
       );
@@ -761,7 +767,7 @@ export class StatsService {
           key: userId,
           label: `${user.firstName} ${user.lastName}`,
           userId,
-          presentationsCount: pres.length,
+          presentationsCount: pres.filter((p) => !p.notCounted).length, // «Не засчитана» не входит в кво презентаций
           ...turnover,
         }),
       );
@@ -808,7 +814,7 @@ export class StatsService {
           key: userId,
           label: `${user.firstName} ${user.lastName}`,
           userId,
-          presentationsCount: pres.length,
+          presentationsCount: pres.filter((p) => !p.notCounted).length, // «Не засчитана» не входит в кво презентаций
           ...turnover,
         }),
       );
@@ -864,7 +870,7 @@ export class StatsService {
           label: `${user.firstName} ${user.lastName}`,
           userId,
           role,
-          presentationsCount: pres.length,
+          presentationsCount: pres.filter((p) => !p.notCounted).length, // «Не засчитана» не входит в кво презентаций
           ...turnover,
         }),
       );

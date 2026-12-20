@@ -321,6 +321,7 @@ model Presentation {
   time            String             // "08:00"
   number          Int                // 1 / 2 / 3 по слоту времени
   status          PresentationStatus @default(PLANNED)
+  notCounted      Boolean            @default(false) // «Не засчитана»: прошла, но не идёт в кво презентаций торговых (оборот/презы)
 
   typeId          String?
   type            PresentationType?  @relation(fields: [typeId], references: [id])

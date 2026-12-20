@@ -8,6 +8,7 @@ import {
   IsUUID,
   IsInt,
   IsNumber,
+  IsBoolean,
   ValidateNested,
   Matches,
 } from 'class-validator';
@@ -67,6 +68,11 @@ export class UpdatePresentationDto {
   @IsUUID()
   @IsOptional()
   coordinatorId?: string;
+
+  @ApiPropertyOptional({ description: 'Отметка «Не засчитана»' })
+  @IsBoolean()
+  @IsOptional()
+  notCounted?: boolean;
 }
 
 export class PresentationCrewMemberDto {
