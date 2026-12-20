@@ -117,10 +117,79 @@ export class PresentationsService {
       where.status = 'CANCELLED';
     }
 
-    return this.prisma.presentation.findMany({
+    const items = await this.prisma.presentation.findMany({
       where,
       include: this.presentationInclude(),
       orderBy: [{ date: 'asc' }, { number: 'asc' }],
+    });
+    return this.attachGuestStats(items);
+  }
+
+  /**
+   * Добавляет к презентациям сводку по списку гостей (та же логика, что в
+   * таблице статистики внутри списка): пригл., приход, пары, %, ушли, не пустили, в зале.
+   * guestListId — список, к которому относятся гости презентации (для перехода внутрь).
+   */
+  private async attachGuestStats<T extends { id: string }>(items: T[]) {
+    if (items.length === 0) return items.map((p) => ({ ...p, guestStats: null }));
+
+    const records = await this.prisma.guestRecord.findMany({
+      where: { presentationId: { in: items.map((p) => p.id) } },
+      select: {
+        presentationId: true,
+        guestListId: true,
+        guestsCount: true,
+        pairsCount: true,
+        leftStatus: true,
+      },
+    });
+
+    type Rec = (typeof records)[number];
+    const byPres = new Map<string, Rec[]>();
+    for (const r of records) {
+      const arr = byPres.get(r.presentationId as string) ?? [];
+      arr.push(r);
+      byPres.set(r.presentationId as string, arr);
+    }
+
+    // Гости = к-во записей + сумма guestsCount (доп. люди); Пары = сумма pairsCount
+    const guests = (recs: Rec[]) =>
+      recs.length + recs.reduce((s, g) => s + (g.guestsCount ?? 0), 0);
+    const pairs = (recs: Rec[]) =>
+      recs.reduce((s, g) => s + (g.pairsCount ?? 0), 0);
+
+    return items.map((p) => {
+      const recs = byPres.get(p.id) ?? [];
+      if (recs.length === 0) return { ...p, guestStats: null };
+
+      const invited = recs.length;
+      const processed = recs.filter((g) => g.guestsCount !== null);
+      const notLetIn = processed.filter((g) => g.leftStatus === 'не пустили');
+      const left = processed.filter((g) => g.leftStatus === 'ушел');
+      const inHall = processed.filter((g) => !g.leftStatus);
+      const arrived = guests(processed);
+
+      // список с наибольшим числом гостей этой презентации
+      const perList = new Map<string, number>();
+      for (const r of recs) perList.set(r.guestListId, (perList.get(r.guestListId) ?? 0) + 1);
+      const guestListId = [...perList.entries()].sort((a, b) => b[1] - a[1])[0][0];
+
+      return {
+        ...p,
+        guestStats: {
+          guestListId,
+          invited,
+          arrived,
+          arrivedPairs: pairs(processed),
+          pct: Math.round((arrived / invited) * 100),
+          leftGuests: guests(left),
+          leftPairs: pairs(left),
+          notGuests: guests(notLetIn),
+          notPairs: pairs(notLetIn),
+          inHallGuests: guests(inHall),
+          inHallPairs: pairs(inHall),
+        },
+      };
     });
   }
 
