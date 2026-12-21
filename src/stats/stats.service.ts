@@ -273,6 +273,7 @@ export class StatsService {
     }> = {};
     let cashTotal = 0, cashRefund = 0, cashPartial = 0;
     let terminalTotal = 0, terminalRefund = 0, terminalPartial = 0;
+    let cashReal = 0, terminalReal = 0;
 
     // Группировка по менеджерам (Оформил), ведущим (speakerId) и типам сделок
     type PersonStat = { id: string; name: string; count: number; turnover: number; realMoney: number };
@@ -365,17 +366,18 @@ export class StatsService {
         terminalPartial += partialDiff * (terminal / totalAdv);
       }
 
-      // Реальные деньги по банкам
+      // Реальные деньги по банкам: готовая сумма из договора, иначе аванс минус процент банка
+      let contractBankReal = 0;
       for (const b of c.banks) {
-        if (b.advance == null) continue;
-        const adv = Number(b.advance);
+        if (b.advance == null && b.realAmount == null) continue;
+        const adv = Number(b.advance ?? 0);
         const rate = b.conditionRate != null ? Number(b.conditionRate) : 0;
-        const real = adv * (1 - rate / 100);
+        const real = b.realAmount != null ? Number(b.realAmount) : adv * (1 - rate / 100);
+        contractBankReal += real;
         const bankName = b.bank?.name ?? 'Банк';
         if (!bankMap[bankName]) bankMap[bankName] = { name: bankName, advance: 0, realMoney: 0, refundAmount: 0, partialRefundAmount: 0, refundRealMoney: 0, partialRefundRealMoney: 0 };
         bankMap[bankName].advance += adv;
         bankMap[bankName].realMoney += real;
-        byDateMap[dateKey].realMoney += real;
 
         if (isPartial) {
           const totalAdv = cash + terminal + bankAdvTotal || 1;
@@ -384,16 +386,19 @@ export class StatsService {
           bankMap[bankName].partialRefundRealMoney += bankPartialDiff * (1 - rate / 100);
         }
       }
-      byDateMap[dateKey].realMoney += cash + terminal;
+      // Итого по договору: если внесено готовой суммой, всё сверх банков — наличные (с платежами)
+      const contractRealMoney =
+        c.realAmount != null ? Number(c.realAmount) : cash + terminal + contractBankReal;
+      if (c.realAmount != null) {
+        cashReal += Math.max(0, contractRealMoney - contractBankReal);
+      } else {
+        cashReal += cash;
+        terminalReal += terminal;
+      }
+      byDateMap[dateKey].realMoney += contractRealMoney;
 
       // Реал. деньги = наличные + терминал + банки (с учётом комиссий)
       if (!isRefund) {
-        const bankRealSum = c.banks.reduce((sum, b) => {
-          if (b.advance == null) return sum;
-          const r = b.conditionRate != null ? Number(b.conditionRate) : 0;
-          return sum + Number(b.advance) * (1 - r / 100);
-        }, 0);
-        const contractRealMoney = cash + terminal + bankRealSum;
         managerMap[managerId].realMoney += contractRealMoney;
 
         // Ведущий договора (поле speakerId)
@@ -412,8 +417,8 @@ export class StatsService {
     const bankStats = [
       ...Object.values(bankMap),
       // Наличные и терминал: нет комиссии, refundRealMoney = refundAmount
-      { name: 'Наличные', advance: cashTotal, realMoney: cashTotal, refundAmount: cashRefund, partialRefundAmount: cashPartial, refundRealMoney: cashRefund, partialRefundRealMoney: cashPartial },
-      { name: 'Терминал', advance: terminalTotal, realMoney: terminalTotal, refundAmount: terminalRefund, partialRefundAmount: terminalPartial, refundRealMoney: terminalRefund, partialRefundRealMoney: terminalPartial },
+      { name: 'Наличные', advance: cashTotal, realMoney: cashReal, refundAmount: cashRefund, partialRefundAmount: cashPartial, refundRealMoney: cashRefund, partialRefundRealMoney: cashPartial },
+      { name: 'Терминал', advance: terminalTotal, realMoney: terminalReal, refundAmount: terminalRefund, partialRefundAmount: terminalPartial, refundRealMoney: terminalRefund, partialRefundRealMoney: terminalPartial },
     ]
       .filter(b => b.advance > 0 || b.realMoney > 0 || b.refundAmount > 0 || b.partialRefundAmount > 0)
       .map(b => ({

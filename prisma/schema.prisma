@@ -873,6 +873,9 @@ model Contract {
   // Суммы до/после возврата
   amountAfterRefund Decimal?    @db.Decimal(12, 2)
 
+  // Реальные деньги, внесённые готовой суммой (иначе считаются по процентам банков)
+  realAmount        Decimal?    @db.Decimal(14, 2)
+
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
@@ -907,6 +910,7 @@ model ContractBank {
   bankId        String
   bank          Bank     @relation(fields: [bankId], references: [id])
   advance       Decimal? @db.Decimal(14, 2)
+  realAmount    Decimal? @db.Decimal(14, 2) // реальные деньги по банку, если внесены готовой суммой
   conditionId   String?
   conditionName String?        // снимок названия условия
   conditionRate Decimal?       @db.Decimal(5, 2)  // снимок процента

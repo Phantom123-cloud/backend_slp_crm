@@ -289,9 +289,43 @@ export class ContractsService {
     });
   }
 
+  /**
+   * Изменились ли деньги договора. Если да, внесённые вручную «реальные деньги»
+   * устаревают и снова считаются по авансам и процентам банков.
+   */
+  private moneyChanged(
+    existing: {
+      totalAmount: unknown; advanceCash: unknown; advanceTerminal: unknown; advanceBank: unknown;
+      banks: { bankId: string; advance: unknown }[];
+      paymentSchedule: { amount: unknown; isPaid: boolean }[];
+    },
+    dto: UpdateContractDto,
+    compareTotal: boolean,
+  ): boolean {
+    const differs = (next: unknown, prev: unknown) =>
+      next !== undefined && Number(next ?? 0) !== Number(prev ?? 0);
+    const paidSum = (list: { amount: unknown; isPaid?: boolean }[]) =>
+      list.reduce((s, i) => (i.isPaid ? s + Number(i.amount) : s), 0);
+
+    if (differs(dto.advanceCash, existing.advanceCash)) return true;
+    if (differs(dto.advanceTerminal, existing.advanceTerminal)) return true;
+    if (differs(dto.advanceBank, existing.advanceBank)) return true;
+    if (compareTotal && differs(dto.totalAmount, existing.totalAmount)) return true;
+    if (dto.paymentSchedule !== undefined && paidSum(dto.paymentSchedule) !== paidSum(existing.paymentSchedule)) return true;
+    if (dto.bankIds !== undefined) {
+      const prev = new Map(existing.banks.map((b) => [b.bankId, Number(b.advance ?? 0)]));
+      if (dto.bankIds.length !== prev.size) return true;
+      if (dto.bankIds.some((id) => !prev.has(id) || Number(dto.bankAdvances?.[id] ?? 0) !== prev.get(id))) return true;
+    }
+    return false;
+  }
+
   /** Обновить договор */
   async update(id: string, dto: UpdateContractDto, userId: string) {
-    const existing = await this.prisma.contract.findUnique({ where: { id } });
+    const existing = await this.prisma.contract.findUnique({
+      where: { id },
+      include: { banks: true, paymentSchedule: true },
+    });
     if (!existing) throw new NotFoundException('errors.contractNotFound');
 
     const {
@@ -327,6 +361,9 @@ export class ContractsService {
       );
     }
 
+    const resetReal = this.moneyChanged(existing, dto, true);
+    const bankReal = new Map(existing.banks.map((b) => [b.bankId, resetReal ? null : b.realAmount]));
+
     // Атомарное обновление
     await this.prisma.$transaction(async (tx) => {
       // Обновляем банки если переданы
@@ -340,6 +377,7 @@ export class ContractsService {
                 contractId: id,
                 bankId,
                 advance: bankAdvances?.[bankId] ?? null,
+                realAmount: bankReal.get(bankId) ?? null,
                 conditionId: cond?.conditionId ?? null,
                 conditionName: cond?.conditionName ?? null,
                 conditionRate: cond?.conditionRate ?? null,
@@ -385,6 +423,7 @@ export class ContractsService {
         where: { id },
         data: {
           ...rest,
+          ...(resetReal ? { realAmount: null } : {}),
           ...(contractDate ? { contractDate: new Date(contractDate) } : {}),
           ...(totalAmount !== undefined ? { totalAmount } : {}),
           ...(advanceCash !== undefined ? { advanceCash: advanceCash ?? null } : {}),
@@ -420,6 +459,8 @@ export class ContractsService {
     const { paymentStatus, advanceCash, advanceTerminal, advanceBank, bankAdvances, amountAfterRefund } = dto;
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.contractBank.updateMany({ where: { contractId: id }, data: { realAmount: null } });
+
       // Обновляем авансы по банкам если переданы
       if (bankAdvances !== undefined) {
         for (const [bankId, advance] of Object.entries(bankAdvances)) {
@@ -438,6 +479,7 @@ export class ContractsService {
           advanceTerminal: advanceTerminal ?? null,
           advanceBank: advanceBank ?? null,
           amountAfterRefund: amountAfterRefund ?? null,
+          realAmount: null,
         },
       });
     });
@@ -455,7 +497,10 @@ export class ContractsService {
 
   /** Обновить финансовые данные (→ PARTIAL_REFUND) */
   async updateFinancials(id: string, dto: UpdateContractDto, userId: string) {
-    const existing = await this.prisma.contract.findUnique({ where: { id } });
+    const existing = await this.prisma.contract.findUnique({
+      where: { id },
+      include: { banks: true, paymentSchedule: true },
+    });
     if (!existing) throw new NotFoundException('errors.contractNotFound');
 
     // totalAmount вырезаем из rest — в updateFinancials оно идёт в amountAfterRefund, сам totalAmount не меняем
@@ -484,6 +529,10 @@ export class ContractsService {
       totalAdvances >= Number(existing.totalAmount);
     const newPaymentStatus = isPartialRefund ? 'PARTIAL_REFUND' : autoCloseFinancials ? 'CLOSED' : 'OPEN';
 
+    // здесь totalAmount — это сумма после изменения, сравниваем только сами деньги
+    const resetReal = this.moneyChanged(existing, dto, false) || isPartialRefund;
+    const bankReal = new Map(existing.banks.map((b) => [b.bankId, resetReal ? null : b.realAmount]));
+
     await this.prisma.$transaction(async (tx) => {
       // Обновляем банки если переданы
       if (bankIds !== undefined) {
@@ -496,6 +545,7 @@ export class ContractsService {
                 contractId: id,
                 bankId,
                 advance: bankAdvances?.[bankId] ?? null,
+                realAmount: bankReal.get(bankId) ?? null,
                 conditionId: cond?.conditionId ?? null,
                 conditionName: cond?.conditionName ?? null,
                 conditionRate: cond?.conditionRate ?? null,
@@ -523,6 +573,7 @@ export class ContractsService {
         where: { id },
         data: {
           ...rest, // paymentType, saleType и др. — без totalAmount (деструктурирован выше)
+          ...(resetReal ? { realAmount: null } : {}),
           paymentStatus: isPartialRefund ? 'PARTIAL_REFUND' : autoCloseFinancials ? 'CLOSED' : 'OPEN',
           // totalAmount НЕ обновляем — исходная сумма договора (до возврата)
           amountAfterRefund: computedAmountAfterRefund,
@@ -616,6 +667,13 @@ export class ContractsService {
         where: { id: scheduleItemId },
         data: { isPaid: true },
       });
+      if (!item.isPaid) {
+        // внесённые готовой суммой реальные деньги растут на оплаченный платёж
+        await tx.contract.updateMany({
+          where: { id: item.contractId, realAmount: { not: null } },
+          data: { realAmount: { increment: item.amount } },
+        });
+      }
 
       // Авто-закрытие: если все платежи по графику оплачены — переводим договор в CLOSED
       const remaining = await tx.contractPaymentSchedule.count({
@@ -652,6 +710,12 @@ export class ContractsService {
         where: { id: scheduleItemId },
         data: { isPaid: false },
       });
+      if (item.isPaid) {
+        await tx.contract.updateMany({
+          where: { id: item.contractId, realAmount: { not: null } },
+          data: { realAmount: { decrement: item.amount } },
+        });
+      }
 
       // Если договор был CLOSED — откатываем обратно в OPEN
       const contract = await tx.contract.findUnique({
