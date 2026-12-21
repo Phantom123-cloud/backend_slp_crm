@@ -115,12 +115,15 @@ export class PresentationsService {
       where.date = { lt: todayStart };
     } else if (filter === 'cancelled') {
       where.status = 'CANCELLED';
+    } else if (filter === 'notHeld') {
+      where.notCounted = true;
     }
 
     const items = await this.prisma.presentation.findMany({
       where,
       include: this.presentationInclude(),
-      orderBy: [{ date: 'asc' }, { number: 'asc' }],
+      // сначала самые новые
+      orderBy: [{ date: 'desc' }, { number: 'desc' }],
     });
     return this.attachGuestStats(items);
   }
