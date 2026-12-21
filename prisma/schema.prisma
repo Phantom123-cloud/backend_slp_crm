@@ -841,17 +841,17 @@ model Contract {
   paymentType    PaymentType
   saleType       SaleType?
 
-  presentationId String
-  presentation   Presentation   @relation(fields: [presentationId], references: [id])
+  presentationId String?
+  presentation   Presentation?  @relation(fields: [presentationId], references: [id], onDelete: Restrict)
 
-  tripId         String
-  trip           Trip           @relation(fields: [tripId], references: [id])
+  tripId         String?
+  trip           Trip?          @relation(fields: [tripId], references: [id], onDelete: Restrict)
 
   speakerId      String?
   speaker        User?          @relation("ContractSpeaker", fields: [speakerId], references: [id])
 
-  signedById     String
-  signedBy       User           @relation("ContractSignedBy", fields: [signedById], references: [id])
+  signedById     String?
+  signedBy       User?          @relation("ContractSignedBy", fields: [signedById], references: [id], onDelete: Restrict)
 
   createdById    String
   createdBy      User           @relation("ContractCreatedBy", fields: [createdById], references: [id])

@@ -294,10 +294,10 @@ export class StatsService {
       if (isPartial) partialRefundsCount++;
 
       // Менеджер (подписавший договор)
-      const managerId = c.signedById;
+      const managerId = c.signedById ?? 'none';
       const managerName = c.signedBy
         ? `${c.signedBy.firstName ?? ''} ${c.signedBy.lastName ?? ''}`.trim() || 'Неизвестно'
-        : 'Неизвестно';
+        : c.signedById ? 'Неизвестно' : 'Не указан';
       if (!managerMap[managerId]) managerMap[managerId] = { id: managerId, name: managerName, count: 0, turnover: 0, realMoney: 0 };
       if (!isRefund) {
         managerMap[managerId].count++;

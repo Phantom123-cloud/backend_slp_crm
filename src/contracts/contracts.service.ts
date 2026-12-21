@@ -348,10 +348,13 @@ export class ContractsService {
     const newPresentationId = (rest as any).presentationId ?? existing.presentationId;
     const newContractDate = contractDate ? new Date(contractDate) : existing.contractDate;
     let newContractNumber: string | undefined;
+    // У импортированных договоров презентации или подписавшего может не быть: номер тогда не меняем
     if (
-      newSignedById !== existing.signedById ||
-      newPresentationId !== existing.presentationId ||
-      newContractDate.getTime() !== existing.contractDate.getTime()
+      newPresentationId &&
+      newSignedById &&
+      (newSignedById !== existing.signedById ||
+        newPresentationId !== existing.presentationId ||
+        newContractDate.getTime() !== existing.contractDate.getTime())
     ) {
       newContractNumber = await this.generateContractNumber(
         newPresentationId,
