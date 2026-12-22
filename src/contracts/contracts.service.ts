@@ -42,6 +42,7 @@ export class ContractsService {
       },
       company: { select: { id: true, name: true } },
       speaker: { select: { id: true, firstName: true, lastName: true } },
+      coordinator: { select: { id: true, firstName: true, lastName: true } },
       signedBy: { select: { id: true, firstName: true, lastName: true } },
       createdBy: { select: { id: true, firstName: true, lastName: true } },
       banks: { include: { bank: { include: { conditions: { where: { isActive: true }, orderBy: { sortOrder: 'asc' as const } } } } } },

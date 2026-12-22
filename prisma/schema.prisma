@@ -124,6 +124,7 @@ model User {
 
   // Contract relations
   contractsSpeaker    Contract[] @relation("ContractSpeaker")
+  contractsCoordinated Contract[] @relation("ContractCoordinator")
   contractsSignedBy   Contract[] @relation("ContractSignedBy")
   contractsCreated    Contract[] @relation("ContractCreatedBy")
   contractFilesUploaded ContractFile[] @relation("ContractFileUploadedBy")
@@ -849,6 +850,10 @@ model Contract {
 
   speakerId      String?
   speaker        User?          @relation("ContractSpeaker", fields: [speakerId], references: [id])
+
+  // Только для договоров без презентации: иначе координатор берётся из неё
+  coordinatorId  String?
+  coordinator    User?          @relation("ContractCoordinator", fields: [coordinatorId], references: [id])
 
   signedById     String?
   signedBy       User?          @relation("ContractSignedBy", fields: [signedById], references: [id], onDelete: Restrict)
