@@ -524,8 +524,6 @@ export class StatsService {
       avgContract: total > 0 ? Math.round(turnoverBefore / total) : 0,
       avgPerPresentation: presentationsHeld > 0 ? Math.round(turnoverBefore / presentationsHeld) : 0,
       avgPerPresentationAfter: presentationsHeld > 0 ? Math.round(turnoverAfter / presentationsHeld) : 0,
-      avgPerSalesPresentation: presentationsCount > 0 ? Math.round(turnoverBefore / presentationsCount) : 0,
-      avgPerSalesPresentationAfter: presentationsCount > 0 ? Math.round(turnoverAfter / presentationsCount) : 0,
       bankStats,
       byDate,
       refundChart,
