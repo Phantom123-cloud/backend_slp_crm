@@ -257,6 +257,20 @@ export class StatsService {
     // Презентации с отметкой «Не засчитана» не входят в кво презентаций (оборот/презы)
     const uniquePresentationIds = new Set(contracts.map(c => c.presentationId).filter((x): x is string => !!x && !notCountedIds.has(x)));
     const presentationsCount = uniquePresentationIds.size;
+    // Все презентации периода (по дате презентации). При фильтре по сотруднику —
+    // только те, где он был в составе (для ведущего — в роли ведущего)
+    const presentationWhere = {
+      date: { gte: fromDate, lte: toDate },
+      ...(userId && filterBy === 'speaker' && { crew: { some: { userId, role: 'LEADER' as const } } }),
+      ...(userId && filterBy === 'employee' && { crew: { some: { userId } } }),
+    };
+    const [presentationsPlanned, presentationsNotHeld] = await Promise.all([
+      this.prisma.presentation.count({ where: presentationWhere }),
+      this.prisma.presentation.count({
+        where: { ...presentationWhere, OR: [{ notCounted: true }, { status: 'CANCELLED' }] },
+      }),
+    ]);
+    const presentationsHeld = presentationsPlanned - presentationsNotHeld;
     let turnoverBefore = 0;
     let turnoverAfter = 0;
     let refundsCount = 0;
@@ -497,6 +511,9 @@ export class StatsService {
     return {
       total,
       presentationsCount,
+      presentationsPlanned,
+      presentationsNotHeld,
+      presentationsHeld,
       refundsCount,
       partialRefundsCount,
       turnoverBefore,
@@ -505,8 +522,10 @@ export class StatsService {
       totalRealMoneyBefore,
       totalAdvanceBefore,
       avgContract: total > 0 ? Math.round(turnoverBefore / total) : 0,
-      avgPerPresentation: presentationsCount > 0 ? Math.round(turnoverBefore / presentationsCount) : 0,
-      avgPerPresentationAfter: presentationsCount > 0 ? Math.round(turnoverAfter / presentationsCount) : 0,
+      avgPerPresentation: presentationsHeld > 0 ? Math.round(turnoverBefore / presentationsHeld) : 0,
+      avgPerPresentationAfter: presentationsHeld > 0 ? Math.round(turnoverAfter / presentationsHeld) : 0,
+      avgPerSalesPresentation: presentationsCount > 0 ? Math.round(turnoverBefore / presentationsCount) : 0,
+      avgPerSalesPresentationAfter: presentationsCount > 0 ? Math.round(turnoverAfter / presentationsCount) : 0,
       bankStats,
       byDate,
       refundChart,
